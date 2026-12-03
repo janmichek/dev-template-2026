@@ -1,0 +1,12 @@
+---
+description: Load repo agent context from AGENTS.md and docs/agents
+alwaysApply: true
+---
+
+# Agent context
+
+Read `AGENTS.md` first. Then follow its pointers:
+
+- `docs/agents/domain.md` before exploring domain code
+
+`.agents/skills/template-workflow/` holds the delivery workflow.

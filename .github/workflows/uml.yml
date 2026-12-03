@@ -50,15 +50,30 @@ jobs:
         run: |
           url=""
           for _ in 1 2 3; do
-            url="$(curl -fsS -F "file=@preview/diagram.html" https://x0.at || true)"
+            url="$(curl -fsS --max-time 30 -F "file=@preview/diagram.html" https://x0.at || true)"
             printf '%s' "$url" | grep -q '^https://' && break
             sleep 2
           done
-          printf '%s\n' "$url" | grep -q '^https://'
+          if ! printf '%s\n' "$url" | grep -q '^https://'; then
+            echo "::warning::Could not publish the diagram to x0.at; this run keeps it as the uml-diagram artifact."
+            url=""
+          fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Keep the diagram as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uml-diagram
+          path: preview/diagram.html
+          if-no-files-found: error
       - name: Summarize the diagram
+        env:
+          DIAGRAM_URL: ${{ steps.page.outputs.url }}
         run: |
-          echo "Open the diagram: ${{ steps.page.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$DIAGRAM_URL" ]; then
+            echo "Open the diagram: $DIAGRAM_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The diagram was not published; download the \`uml-diagram\` artifact from this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Comment on the pull request
         uses: actions/github-script@v9
         env:
@@ -69,11 +84,15 @@ jobs:
           script: |
             const url = process.env.DIAGRAM_URL
             const marker = '<!-- uml-preview -->'
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const link = url
+              ? `**[Open the diagram](${url})**`
+              : `**[Download the diagram artifact](${runUrl}#artifacts)**`
             const body = [
               marker,
               '### UML diagram',
               '',
-              `**[Open the diagram](${url})**`,
+              link,
               '',
               `\`${process.env.BASE_REF}\` → \`${process.env.HEAD_REF}\``,
               '',

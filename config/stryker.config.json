@@ -15,7 +15,7 @@
     "shared/**/*.ts",
     "!**/*.test.ts"
   ],
-  "ignorePatterns": [".agents", ".claude", ".cursor", ".github", "docs", "examples", "agent"],
+  "ignorePatterns": [".claude/skills", ".cursor/skills", ".github", "examples", "agent"],
   "concurrency": 4,
   "timeoutMS": 10000,
   "thresholds": {

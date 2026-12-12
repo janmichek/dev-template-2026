@@ -1,0 +1,75 @@
+name: Production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  deployments: write
+
+# Deploys are serialized: two merges landing together must not race for the
+# production alias.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run vercel:build
+      - name: Deploy production
+        id: deploy
+        # The commit SHA travels in the deployment metadata so a deployment can
+        # be tied back to the merge that produced it.
+        run: |
+          out="$(npx vercel@latest deploy --prebuilt --prod --yes --no-color --token="$VERCEL_TOKEN" --meta githubCommitSha="$GITHUB_SHA" 2>&1)"
+          printf '%s\n' "$out"
+          url="$(printf '%s\n' "$out" | grep -oE 'https://[a-zA-Z0-9.-]+\.vercel\.app' | tail -1)"
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Wait for production
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS "$URL/api/cars" > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::$URL/api/cars did not respond"
+          exit 1
+      - name: Record the deployment
+        uses: actions/github-script@v9
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const deployment = await github.rest.repos.createDeployment({
+              owner,
+              repo,
+              ref: context.sha,
+              environment: 'production',
+              description: 'Vercel production deployment',
+              auto_merge: false,
+              required_contexts: [],
+            })
+            if (deployment.data.id) {
+              await github.rest.repos.createDeploymentStatus({
+                owner,
+                repo,
+                deployment_id: deployment.data.id,
+                state: 'success',
+                environment_url: process.env.DEPLOYMENT_URL,
+                log_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              })
+            }
